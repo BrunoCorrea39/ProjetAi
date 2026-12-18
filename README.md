@@ -1,27 +1,70 @@
-# ProjetAí
+# ProjetAí — Kanban escolar com tutoria por IA
 
-Sistema web para apoiar professores e estudantes na gestão de trabalhos escolares em grupo, com tutoria assistida por IA e persistência real.
+> 🇬🇧 [Read in English](README.en.md)
 
-## Stack
+Plataforma web para professores e alunos da educação básica gerenciarem trabalhos em grupo. O professor informa o tema e a IA divide o trabalho em tarefas equilibradas num quadro Kanban. Cada aluno tem um tutor de IA dentro da própria tarefa, que orienta com perguntas em vez de entregar a resposta pronta.
 
-- Frontend: React + Vite + Tailwind CSS
-- Backend: FastAPI + SQLModel
-- Banco de dados: PostgreSQL (Docker/produção); SQLite como fallback em dev local
-- Autenticação: JWT
-- IA: serviço de tutoria e divisão de tarefas com resposta assistida no backend
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![Claude API](https://img.shields.io/badge/Claude_API-D97757?logo=anthropic&logoColor=white)
 
-## Usuários de demonstração
+**🌐 Aplicação em produção:** https://projetai-utfpr.vercel.app/ · **📖 [Manual do usuário](MANUAL.md)** · **🎤 [Pitch](docs/Pitch-ProjetAi.pdf)**
 
-| Perfil | E-mail | Senha |
-| --- | --- | --- |
-| Aluno | `aluno@escola.com` | `123456` |
-| Professor | `professor@escola.com` | `123456` |
+> O backend está num plano gratuito que hiberna após inatividade. O primeiro acesso pode levar uns 30 segundos.
 
-## Rodar com Docker
+---
 
-Essa é a forma recomendada: o `docker compose` sobe PostgreSQL, backend e frontend juntos, com Python 3.12 no container.
+## O problema
 
-Crie um arquivo `.env` na raiz do projeto, junto de `docker-compose.yml` (veja `backend/.env.example`):
+Em trabalhos em grupo na escola, o professor gasta tempo dividindo o tema em partes justas, e é difícil acompanhar quem fez o quê. Do lado do aluno, IAs genéricas incentivam o "copia e cola": a resposta vem pronta e o aprendizado não acontece.
+
+## A solução
+
+| Para o professor | Para o aluno |
+| --- | --- |
+| Cria um trabalho informando tema, número de grupos, diretrizes e prazo | Vê as tarefas do grupo num quadro Kanban (A Fazer → Em Andamento → Concluído) |
+| A IA gera as frentes de trabalho e distribui entre os integrantes | Conversa com um tutor de IA contextualizado na tarefa |
+| Acompanha o progresso de cada grupo e lê os chats com a IA | O tutor responde com perguntas e pistas, nunca com a resposta pronta |
+| Aprova pedidos de novas tarefas e lança notas | Pode pedir ao professor uma nova tarefa para o grupo |
+
+### Telas
+
+| Quadro Kanban do aluno | Tutor de IA dentro da tarefa |
+| --- | --- |
+| ![Quadro Kanban](docs/img/kanban-aluno.png) | ![Tutor de IA](docs/img/tutor-ia.png) |
+
+No exemplo da direita, o aluno pede "Resolva o tema pra mim" e o tutor devolve perguntas que o levam a pesquisar e construir a resposta.
+
+---
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    U[Navegador] --> F[Frontend SPA<br/>React + Vite + Tailwind<br/>Vercel]
+    F -- REST + JWT --> B[API FastAPI<br/>Python 3.12<br/>Render]
+    B -- SQLModel --> D[(PostgreSQL)]
+    B -- HTTPS --> C[API da Anthropic<br/>Claude]
+```
+
+- **Frontend:** SPA em React com Vite e Tailwind CSS. As chamadas à API ficam centralizadas em `frontend/src/services/api.js`, que injeta o token e trata erros.
+- **Backend:** FastAPI organizado em módulos (`routers/`, `models.py`, `schemas.py`, `auth.py`, `services.py`, `config.py`), com validação via Pydantic.
+- **Autenticação:** JWT (HS256, validade de 8 h). Dependências como `get_current_user` e `require_professor` protegem as rotas por perfil (401 / 403).
+- **Banco de dados:** PostgreSQL em produção e no Docker, com SQLite como fallback no desenvolvimento local. São seis entidades: `User`, `Project`, `Group`, `Task`, `TaskRequest` e `ChatMessage`.
+- **IA:** a função `call_claude` chama a API de Mensagens da Anthropic. Ela é usada em dois fluxos: a divisão de tarefas (a IA devolve JSON, que é validado antes de gravar) e o tutor pedagógico (que usa o contexto da tarefa e o histórico do chat). Os dois têm fallback local, para o sistema funcionar mesmo sem chave de API.
+- **Segredos:** nenhuma chave fica no repositório. Tudo vem de variáveis de ambiente (veja `backend/.env.example`).
+
+---
+
+## Como rodar
+
+### Com Docker (recomendado)
+
+Crie um `.env` na raiz, ao lado do `docker-compose.yml`:
 
 ```env
 POSTGRES_USER=projetai
@@ -33,122 +76,89 @@ ANTHROPIC_API_KEY=sua-chave-da-claude-api
 ANTHROPIC_MODEL=claude-haiku-4-5
 ```
 
-O backend conecta no Postgres via `DATABASE_URL` já configurada no `docker-compose.yml`. Depois rode:
-
-```powershell
+```bash
 docker compose up --build
 ```
 
-URLs:
+- Frontend: http://127.0.0.1:5173
+- API: http://127.0.0.1:8000 · Swagger: http://127.0.0.1:8000/docs
 
-```txt
-Frontend: http://127.0.0.1:5173
-Backend:  http://127.0.0.1:8000
-API docs: http://127.0.0.1:8000/docs
-```
+Para apagar o banco e recomeçar com os dados iniciais: `docker compose down --volumes`.
 
-Para parar:
+### Sem Docker
 
-```powershell
-docker compose down
-```
+**Backend** (Python 3.12 ou 3.13):
 
-Para apagar o banco Postgres (volume `postgres_data`) e recomeçar com os dados iniciais:
-
-```powershell
-docker compose down --volumes
-```
-
-## Rodar o backend localmente
-
-Use Python 3.12 ou 3.13. Com Python 3.14, o `SQLModel/Pydantic` pode falhar ao interpretar os modelos.
-
-```powershell
+```bash
 cd backend
 python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-A API ficará em:
+Sem `DATABASE_URL`, o backend cria `backend/projetai.db` (SQLite) com dados de exemplo. Sem `ANTHROPIC_API_KEY`, a IA usa o fallback local.
 
-```txt
-http://127.0.0.1:8000
-```
+**Frontend** (Node 20.19+ ou 22.12+):
 
-Documentação automática:
-
-```txt
-http://127.0.0.1:8000/docs
-```
-
-Sem a variável `DATABASE_URL`, o backend usa SQLite como fallback, criando `backend/projetai.db` automaticamente com dados iniciais. Para apontar para um Postgres local, defina:
-
-```powershell
-$env:DATABASE_URL="postgresql+psycopg://projetai:projetai@localhost:5432/projetai"
-```
-
-### Claude API
-
-O backend já está preparado para usar Claude na tutoria e na criação de tarefas por IA. Antes de iniciar o `uvicorn`, configure a chave no PowerShell:
-
-```powershell
-$env:ANTHROPIC_API_KEY="sua-chave-da-claude-api"
-$env:ANTHROPIC_MODEL="claude-haiku-4-5"
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Sem `ANTHROPIC_API_KEY`, o sistema usa um fallback local para não quebrar a demonstração.
-
-## Rodar o frontend
-
-Use Node `20.19+` ou `22.12+`.
-
-```powershell
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-O frontend ficará em:
+Se a API estiver em outra URL, crie `frontend/.env.local` com `VITE_API_URL=http://127.0.0.1:8000/api`.
 
-```txt
-http://127.0.0.1:5173
+### Usuários de demonstração
+
+| Perfil | E-mail | Senha |
+| --- | --- | --- |
+| Professor | `professor@escola.com` | `123456` |
+| Aluno | `aluno@escola.com` | `123456` |
+
+### Deploy
+
+- **Frontend (Vercel):** Root Directory `frontend`, preset Vite, variável `VITE_API_URL=https://SEU-BACKEND/api`.
+- **Backend (Render ou outro host de containers):** `DATABASE_URL`, `JWT_SECRET_KEY`, `FRONTEND_ORIGINS`, `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL`.
+
+---
+
+## Estrutura
+
+```
+backend/
+  app/
+    main.py          # app FastAPI, CORS, startup
+    config.py        # leitura das variáveis de ambiente
+    database.py      # engine, criação das tabelas e seed
+    models.py        # entidades SQLModel
+    schemas.py       # contratos Pydantic com o frontend
+    auth.py          # JWT e dependências de perfil
+    services.py      # regras de negócio e integração com o Claude
+    routers/         # auth, projects, calendar
+frontend/
+  src/
+    pages/           # Login, DashboardAluno, DashboardProfessor
+    components/      # student/, teacher/, layout/, common/
+    services/api.js  # cliente HTTP
+docs/                # pitch, prints e material das sprints
 ```
 
-Se a API estiver em outra URL, crie `frontend/.env.local`:
+## Processo
 
-```env
-VITE_API_URL=http://127.0.0.1:8000/api
-```
+O projeto foi desenvolvido em quatro sprints na disciplina de Desenvolvimento de Aplicações Web (UTFPR, 2026/1): planejamento e protótipo, frontend com dados mockados, backend + banco + IA e, por fim, deploy em produção. O material de cada etapa está em [`docs/sprints`](docs/sprints).
 
-## Deploy (produção)
+## Próximos passos
 
-Arquitetura: **frontend na Vercel** e **backend + PostgreSQL em um host que roda containers** (Railway, Render ou Fly.io). A Vercel é serverless e não roda o container do backend nem o banco.
+O ProjetAí continua como meu Trabalho de Conclusão de Curso. Nesta fase estão previstos:
 
-Backend (host com Docker + Postgres gerenciado):
+- teste de carga simulando uma turma inteira usando o sistema ao mesmo tempo, para validar a concorrência na edição dos cartões;
+- janela deslizante de contexto nas conversas com o tutor;
+- painel de auditoria para o professor;
+- troca do hash de senha para `bcrypt`/`argon2` e uso de *lifespan handlers* no FastAPI;
+- avaliação de usabilidade (SUS) e aceitação (TAM) com professores.
 
-- `DATABASE_URL`: string do Postgres do provedor (formato `postgresql+psycopg://...`)
-- `JWT_SECRET_KEY`: chave secreta forte
-- `FRONTEND_ORIGINS`: URL pública do frontend na Vercel (ex.: `https://projetai.vercel.app`)
-- `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
+## Equipe
 
-Frontend (Vercel):
+- **Bruno Correa Borges Silva** — [GitHub](https://github.com/BrunoCorrea39)
+- **Rafael Ribas de Lima** — [GitHub](https://github.com/ribasmar)
 
-- Root Directory: `frontend`
-- Framework Preset: Vite (Build `npm run build`, Output `dist`)
-- Variável `VITE_API_URL`: `https://SEU-BACKEND/api`
-
-Nenhuma chave ou segredo fica versionado no repositório — todas as credenciais são lidas de variáveis de ambiente.
-
-## Funcionalidades da Sprint 3
-
-- Login real com JWT.
-- Projetos carregados da API em vez de mock local.
-- Persistência de tarefas, status, responsáveis, notas e solicitações em banco de dados.
-- Professor cria trabalhos com divisão de tarefas assistida por IA.
-- Aluno conversa com tutor IA dentro da tarefa.
-- Endpoints protegidos por perfil de usuário.
-
-## Links
-* Pitch: https://gamma.app/docs/Pitch-ProjetAi-gc18ltj11cyf8pc?mode=doc
-* App: https://projetai-utfpr.vercel.app/
+Engenharia de Computação · UTFPR, Câmpus Apucarana · Disciplina de Desenvolvimento de Aplicações Web, Prof. Luiz Rodrigues.
